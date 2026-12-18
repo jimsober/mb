@@ -1,151 +1,149 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
+"""Scoring rules and round-end scoreboard for Mille Bornes."""
 
 import utils
 
-def score_card(play_card):
-    if play_card == '2%':
-        miles = 200
-    elif play_card == '1%':
-        miles = 100
-    elif play_card == '75':
-        miles = 75
-    elif play_card == '50':
-        miles = 50
-    elif play_card == '25':
-        miles = 25
-    else:
-        miles = 0
-    return miles
+CARD_MILES = {
+    "2%": 200,
+    "1%": 100,
+    "75": 75,
+    "50": 50,
+    "25": 25,
+}
 
-def score_hand(player, teams, hand_scores, game_scores, board, trip_length, trip_completed, delayed_action, \
-  extension, cf_count, game_count, hand_count, play_count):
-    shut_out = []
-    hand_total = []
-    all4_score = []
-    tripc_score = []
-    delayeda_score = []
-    safet_score = []
-    ext_score = []
-    shuto_score = []
-    for i in range(len(game_scores)):
-        shut_out.append(True)
-        hand_total.append(0)
-        all4_score.append(0)
-        tripc_score.append(0)
-        delayeda_score.append(0)
-        safet_score.append(0)
-        ext_score.append(0)
-        shuto_score.append(0)
-    utils.show_board(player, teams, game_count, play_count, hand_count, hand_scores, game_scores, board, \
-      trip_length, extension, delayed_action, cf_count)
+
+def score_card(play_card):
+    """Return the mileage value of a card (0 for non-distance cards)."""
+    return CARD_MILES.get(play_card, 0)
+
+
+def calculate_hand_breakdown(
+    teams,
+    hand_scores,
+    board,
+    trip_completed,
+    delayed_action,
+    extension,
+    cf_count,
+):
+    """Compute per-team score categories and hand totals without side effects."""
+    n = len(teams)
+    milestones = list(hand_scores)
+    shut_out = [m == 0 for m in milestones]
+    safeties = [len(board[i][3]) * 100 for i in range(n)]
+    all4 = [300 if len(board[i][3]) == 4 else 0 for i in range(n)]
+    coup_fourres = [cf_count[i] * 300 for i in range(n)]
+    tripc = [400 if trip_completed[i] else 0 for i in range(n)]
+    delayeda = [300 if (delayed_action and trip_completed[i]) else 0 for i in range(n)]
+    safet = [300 if ("2%" not in board[i][2] and trip_completed[i]) else 0 for i in range(n)]
+    ext = [200 if (extension and trip_completed[i]) else 0 for i in range(n)]
+    single_scorer = shut_out.count(False) == 1
+    shuto = [
+        500 if (single_scorer and not shut_out[i] and trip_completed[i]) else 0
+        for i in range(n)
+    ]
+    hand_total = [
+        milestones[i]
+        + safeties[i]
+        + all4[i]
+        + coup_fourres[i]
+        + tripc[i]
+        + delayeda[i]
+        + safet[i]
+        + ext[i]
+        + shuto[i]
+        for i in range(n)
+    ]
+    return {
+        "milestones": milestones,
+        "safeties": safeties,
+        "all4_score": all4,
+        "cf_score": coup_fourres,
+        "tripc_score": tripc,
+        "delayeda_score": delayeda,
+        "safet_score": safet,
+        "ext_score": ext,
+        "shuto_score": shuto,
+        "hand_total": hand_total,
+    }
+
+
+def print_score_table(teams, hand_scores, prev_game_scores, new_game_scores, breakdown):
+    """Print the formatted end-of-hand score summary."""
+    n = len(new_game_scores)
     if len(teams[0]) > 1:
-        print " "*28,
-        for i in range(len(teams)):
-            print "   Team %s" % str(i+1),
-        print "\r"
+        print(" " * 28, " ".join(f"   Team {i + 1}" for i in range(n)))
         for i in range(len(teams[0])):
-            print " "*28,
-            for j in range(len(teams)):
-                print " Player %s" % str(teams[j][i]+1),
-            print "\r"
+            print(" " * 28, " ".join(f" Player {teams[j][i] + 1}" for j in range(n)))
     else:
-        print " "*28,
-        for i in range(len(hand_scores)):
-            print " Player %s" % str(i+1),
-        print "\r"
-    print "            Brought forward:",
+        print(" " * 28, " ".join(f" Player {i + 1}" for i in range(n)))
+
+    rows = [
+        ("Brought forward:", prev_game_scores),
+        ("Milestones:", breakdown["milestones"]),
+        ("Safeties (@100):", breakdown["safeties"]),
+        ("All 4 safeties played (300):", breakdown["all4_score"]),
+        ("Coup-fourres (@300):", breakdown["cf_score"]),
+        ("Trip completed (400):", breakdown["tripc_score"]),
+        ("Delayed action (300):", breakdown["delayeda_score"]),
+        ("Safe trip (300):", breakdown["safet_score"]),
+        ("Extension (200):", breakdown["ext_score"]),
+        ("Shut-out (500):", breakdown["shuto_score"]),
+        ("Total for deal:", breakdown["hand_total"]),
+        ("Combined total:", new_game_scores),
+    ]
+    for label, values in rows:
+        print(f"{label:>28}", " ".join(f"{val:>8}" for val in values))
+    print()
+
+
+def score_hand(
+    player,
+    teams,
+    hand_scores,
+    game_scores,
+    board,
+    trip_length,
+    trip_completed,
+    delayed_action,
+    extension,
+    cf_count,
+    game_count,
+    hand_count,
+    play_count,
+    clear=True,
+    draw_pile=None,
+    discard_pile=None,
+):
+    """Score a completed hand, print the scoreboard, and return updated game_scores."""
+    utils.show_board(
+        player,
+        teams,
+        game_count,
+        play_count,
+        hand_count,
+        hand_scores,
+        game_scores,
+        board,
+        trip_length,
+        extension,
+        delayed_action,
+        cf_count,
+        draw_pile=draw_pile,
+        discard_pile=discard_pile,
+        clear=clear,
+    )
+    prev_scores = list(game_scores)
+    breakdown = calculate_hand_breakdown(
+        teams,
+        hand_scores,
+        board,
+        trip_completed,
+        delayed_action,
+        extension,
+        cf_count,
+    )
     for i in range(len(game_scores)):
-        print " "*(8 - len(str(game_scores[i]))), str(game_scores[i]),
-    print "\r"
-    print "                 Milestones:",
-    for i in range(len(game_scores)):
-        if hand_scores[i] > 0:
-            shut_out[i] = False
-            game_scores[i] += hand_scores[i]
-            hand_total[i] += hand_scores[i]
-        print " "*(8 - len(str(hand_scores[i]))), str(hand_scores[i]),
-    print "\r"
-    print "            Safeties (@100):",
-    for i in range(len(game_scores)):
-        safeties = len(board[i][3])
-        game_scores[i] += safeties * 100
-        hand_total[i] += safeties * 100
-        print " "*(8 - len(str(safeties*100))), str(safeties*100),
-    print "\r"
-    print "All 4 safeties played (300):",
-    for i in range(len(game_scores)):
-        safeties = len(board[i][3])
-        if safeties == 4:
-            print "      300",
-            game_scores[i] += 300
-            hand_total[i] += 300
-        else:
-            print "        0",
-    print "\r"
-    print "        Coup-fourres (@300):",
-    for i in range(len(game_scores)):
-        if cf_count[i] > 0:
-            game_scores[i] += cf_count[i]*300
-            hand_total[i] += cf_count[i]*300
-            print " "*(8 - len(str(cf_count[i]*300))), str(cf_count[i]*300),
-        else:
-            print "        0",
-    print "\r"
-    print "       Trip completed (400):",
-    for i in range(len(game_scores)):
-        if trip_completed[i]:
-            print "      400",
-            game_scores[i] += 400
-            hand_total[i] += 400
-        else:
-            print "        0",
-    print "\r"
-    print "       Delayed action (300):",
-    for i in range(len(game_scores)):
-        if delayed_action and trip_completed[i]:
-            print "      300",
-            game_scores[i] += 300
-            hand_total[i] += 300
-        else:
-            print "        0",
-    print "\r"
-    print "            Safe trip (300):",
-    for i in range(len(game_scores)):
-        if '2%' not in board[i][2] and trip_completed[i]:
-            print "      300",
-            game_scores[i] += 300
-            hand_total[i] += 300
-        else:
-            print "        0",
-    print "\r"
-    print "            Extension (200):",
-    for i in range(len(game_scores)):
-        if extension and trip_completed[i]:
-            print "      200",
-            game_scores[i] += 200
-            hand_total[i] += 200
-        else:
-            print "        0",
-    print "\r"
-    print "             Shut-out (500):",
-    for i in range(len(game_scores)):
-        if shut_out.count(False) == 1:
-            if not shut_out[i] and trip_completed[i]:
-                print "      500",
-                game_scores[i] += 500
-                hand_total[i] += 500
-            else:
-                print "        0",
-        else:
-            print "        0",
-    print "\r"
-    print "             Total for deal:",
-    for i in range(len(game_scores)):
-        print " "*(8 - len(str(hand_total[i]))), str(hand_total[i]),
-    print "\r"
-    print "             Combined total:",
-    for i in range(len(game_scores)):
-        print " "*(8 - len(str(game_scores[i]))), str(game_scores[i]),
-    print "\r"
-    print
+        game_scores[i] += breakdown["hand_total"][i]
+    print_score_table(teams, hand_scores, prev_scores, game_scores, breakdown)
     return game_scores

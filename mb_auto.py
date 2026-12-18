@@ -1,283 +1,178 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
+"""Automated computer-vs-computer Mille Bornes runner with CSV logging."""
+
+import csv
 import os
 import sys
-import csv
+import engine
 import init
-import cards
-import cards_auto
 import utils
-import utils_auto
-import strategy_auto
-import score
-import score_auto
 
-game_count = 0
+VALID_PLAYER_COUNTS = ("2", "3", "4", "6")
+CSV_HEADER = [
+    "Go First Player",
+    "Game Winner",
+    "Game",
+    "Round",
+    "Team or Player",
+    "Milestones",
+    "Safeties",
+    "All 4 safeties played",
+    "Coup-fourres",
+    "Trip completed",
+    "Delayed action",
+    "Safe trip",
+    "Extension",
+    "Shut-out",
+    "Total for deal",
+    "Combined total",
+]
 
-os.system('clear')
-print
-print "Welcome to Mille Bornes!"
-print
 
-if len(sys.argv) not in [1, 4]:
-    print "Invalid number of arguments. Script takes 0 or 3 arguments [number of players, number of games, pause between hands flag (Y/N)]."
-    print
-    exit()
-if len(sys.argv) == 4:
-    if str(sys.argv[1]) in ["2", "3", "4", "6"] and int(sys.argv[2]) > 0 and str(sys.argv[3]).upper() in ["N", "Y"]:
-        num_players = int(sys.argv[1])
-        num_games = int(sys.argv[2])
-        pause_flag = str(sys.argv[3])
-    else:
-        print "Invalid argument values. Correct syntax: python mb_auto.py [2, 3, 4, 6] [>0] [Y, N]."
-        exit()
-else:
-    players_input_err = True
-    while players_input_err:
-        num_players = raw_input("Enter number of players (2, 3, 4, or 6): ")
-        print
-        if str(num_players) not in ["2", "3", "4", "6"]:
-            utils.sound_bell()
-            pass
-        else:
-            num_players = int(num_players)
-            players_input_err = False
+def _parse_args(argv):
+    quiet = False
+    args = [arg for arg in argv[1:] if arg not in ("-q", "--quiet")]
+    if len(args) != len(argv) - 1:
+        quiet = True
 
-# CSV file headers are created one time per file
-#csvfile =  open('mb_' + str(num_players) + 'p_results.csv', 'w')
-#filewriter = csv.writer(csvfile)
-#filewriter.writerow(['Go First Player', 'Game Winner', 'Game', 'Round', 'Team or Player', 'Milestones', 'Safeties', 'All 4 safeties played', 'Coup-fourres', 'Trip completed', 'Delayed action', 'Safe trip', 'Extension', 'Shut-out', 'Total for deal', 'Combined total'])
-#csvfile.close()
+    if len(args) not in (0, 3):
+        print(
+            "Invalid number of arguments. Script takes 0 or 3 arguments "
+            "[number of players, number of games, pause between hands flag (Y/N)] (plus optional --quiet)."
+        )
+        print()
+        sys.exit(1)
 
-if len(sys.argv) == 1:
-    games_input_err = True
-    while games_input_err:
-        num_games = raw_input("Enter number of games: ")
-        print
+    if len(args) == 3:
         try:
-            if int(num_games) > 0:
-                games_input_err = False
-                num_games = int(num_games)
-            else:
-                utils.sound_bell()
+            num_games = int(args[1])
         except ValueError:
-            utils.sound_bell()
-    pause_input_err = True
-    while pause_input_err:
-        pause_flag = raw_input("Pause between hands? (Y/N): ")
-        print
-        if pause_flag.upper() in ["N", "Y"]:
-            pause_input_err = False
-        else:
-            utils.sound_bell()
+            num_games = 0
+        if args[0] in VALID_PLAYER_COUNTS and num_games > 0 and args[2].upper() in ("N", "Y"):
+            return int(args[0]), num_games, args[2].upper(), quiet
+        print("Invalid argument values. Correct syntax: python3 mb_auto.py [2, 3, 4, 6] [>0] [Y, N] [--quiet].")
+        sys.exit(1)
 
-while game_count < num_games:
+    while True:
+        raw_players = input("Enter number of players (2, 3, 4, or 6): ").strip()
+        print()
+        if raw_players in VALID_PLAYER_COUNTS:
+            num_players = int(raw_players)
+            break
+        utils.sound_bell()
 
-    #game loop
-    game_count += 1
-    hand_count, game_scores, teams, deck, label, player, goes_first = init.initialize_game(num_players)
-    csvfile =  open('mb_' + str(num_players) + 'p_results.csv', 'a')
-    filewriter = csv.writer(csvfile)
-    filewriter.writerow([str(goes_first+1), "", str(game_count)])
-    csvfile.close()
+    while True:
+        raw_games = input("Enter number of games: ").strip()
+        print()
+        try:
+            num_games = int(raw_games)
+            if num_games > 0:
+                break
+        except ValueError:
+            pass
+        utils.sound_bell()
 
-    os.system('clear')
-    continue_hand = True
-    while continue_hand:
+    while True:
+        pause_flag = input("Pause between hands? (Y/N): ").strip().upper()
+        print()
+        if pause_flag in ("N", "Y"):
+            break
+        utils.sound_bell()
 
-        #hand loop
-        play_count, hand_count, hand_scores, board, draw_pile, discard_pile, trip_length, \
-          extension, delayed_action, trip_completed, player, draw_again, cf_count, cf, play_possible = \
-          init.initialize_hand(num_players, teams, deck, label, player, hand_count, goes_first)
-        hands = cards.deal(num_players, draw_pile)
-        continue_turn = True
-        while continue_turn:
-            if (draw_again or cf) and not trip_completed[utils.team(player, teams)]:
-                draw_again = False
-                cf = False
-                utils_auto.show_board(player, teams, game_count, play_count, hand_count, hand_scores, game_scores, \
-                  board, trip_length, extension, delayed_action, cf_count, draw_pile, discard_pile)
-                utils.show_hand(player, hands)
-                if len(draw_pile) > 0:
-                    print "Player %s, draw again!" % str(player+1)
-                    print
-                else:
-                    print "Player %s, play again!" % str(player+1)
-                    print
+    return num_players, num_games, pause_flag, quiet
+
+
+def _ensure_csv_header(csv_path):
+    needs_header = not os.path.exists(csv_path) or os.path.getsize(csv_path) == 0
+    if needs_header:
+        with open(csv_path, "w", newline="") as csvfile:
+            csv.writer(csvfile).writerow(CSV_HEADER)
+
+
+def run_simulation(num_players, num_games, pause_flag="N", quiet=False, csv_export=True):
+    """Run `num_games` automated games and return win counts by team index."""
+    pause = pause_flag.upper() == "Y"
+    verbose = not quiet
+    clear_each_turn = pause and verbose
+    csv_path = f"mb_{num_players}p_results.csv"
+
+    if csv_export:
+        _ensure_csv_header(csv_path)
+
+    win_counts = {}
+    for game_count in range(1, num_games + 1):
+        hand_count, game_scores, teams, deck, label, player, goes_first = init.initialize_game(num_players)
+        if not win_counts:
+            win_counts = {i: 0 for i in range(len(teams))}
+
+        if csv_export:
+            with open(csv_path, "a", newline="") as csvfile:
+                csv.writer(csvfile).writerow([str(goes_first + 1), "", str(game_count)])
+
+        if clear_each_turn:
+            utils.clear_screen()
+
+        while max(game_scores) < 5000:
+            hand_count, player, game_scores = engine.play_hand(
+                num_players,
+                teams,
+                deck,
+                label,
+                player,
+                hand_count,
+                goes_first,
+                game_count,
+                game_scores,
+                human_players=set(),
+                pause_prompts=pause,
+                show_stats=True,
+                clear=clear_each_turn,
+                verbose=verbose,
+                csv_export=csv_export,
+            )
+            if pause and max(game_scores) < 5000:
+                input("Press Enter to continue. ")
+            elif verbose and max(game_scores) >= 5000:
+                print()
+
+        high_teams, winner_msg = engine.format_winner_message(teams, label, game_scores)
+        for idx in high_teams:
+            win_counts[idx] += 1
+
+        if csv_export:
+            if len(high_teams) == 1:
+                winner_cell = f"{label} {high_teams[0] + 1}"
+            elif len(high_teams) == 2:
+                winner_cell = f"{label}s {high_teams[0] + 1} and {high_teams[1] + 1}"
             else:
-                utils_auto.show_board(player, teams, game_count, play_count, hand_count, hand_scores, game_scores, \
-                  board, trip_length, extension, delayed_action, cf_count, draw_pile, discard_pile)
-                utils.show_hand(player, hands)
-            if len(draw_pile) > 0:
-                hands = cards.draw_card(player, hands, draw_pile)
-            elif not delayed_action:
-                utils_auto.show_board(player, teams, game_count, play_count, hand_count, hand_scores, game_scores, \
-                  board, trip_length, extension, delayed_action, cf_count, draw_pile, discard_pile)
-                utils.show_hand(player, hands)
-                print "There are no more cards in the draw pile. Delayed action!"
-                print
-                delayed_action = True
-                if player == num_players - 1:
-                    player = 0
-                else:
-                    player += 1
-                utils_auto.show_board(player, teams, game_count, play_count, hand_count, hand_scores, game_scores, \
-                  board, trip_length, extension, delayed_action, cf_count, draw_pile, discard_pile)
-                utils.show_hand(player, hands)
-            undo = True
-            while undo:
-                if delayed_action:
-                    play_possible = cards.check_play_possible(hand_scores, board, hands, teams, trip_length)
-                if len(hands[player]) > 0 and play_possible:
-                    hands, play_card, default_option = strategy_auto.discard(board, trip_length, teams, hand_scores, \
-                      label, player, hands, delayed_action)
-                    plays = cards.valid_plays(teams, label, player, play_card, board, trip_length, hand_scores)
-                    board, hand_scores, undo, draw_again, hands, victim, play_count, \
-                      discard_pile = cards_auto.play(teams, label, player, play_card, board, plays, hand_scores, \
-                      hands, default_option, play_count, discard_pile)
-                else:
-                    continue_turn = False
-                    if player == 0:
-                        player = num_players-2
-                    elif player == 1:
-                        player = num_players-1
-                    else:
-                        player -= 2
-                    break
-            if victim != -1:
-                response_possible = False
-                for plr in teams[utils.team(victim, teams)]:
-                    if play_card in ['S ', 'SL']  and  'RW' in hands[plr] \
-                      or play_card == 'A ' and 'DA' in hands[plr] \
-                      or play_card == 'OG' and 'ET' in hands[plr] \
-                      or play_card == 'FT' and 'PP' in hands[plr]:
-                        response_possible = True
-                        victim = plr
-                        break
-                if response_possible:
-                    utils_auto.show_board(player, teams, game_count, play_count, hand_count, hand_scores, \
-                      game_scores, board, trip_length, extension, delayed_action, cf_count, draw_pile, discard_pile)
-                    cf = True
-                    player = plr
-                    cf_count[utils.team(plr, teams)] += 1
-                    if play_card in ['S ', 'SL']:
-                        safety_card = 'RW'
-                    elif play_card == 'A ':
-                        safety_card = 'DA'
-                    elif play_card == 'OG':
-                        safety_card = 'ET'
-                    elif play_card == 'FT':
-                        safety_card = 'PP'
-                    hands[player].remove(safety_card)
-                    board[utils.team(player, teams)][3].append(safety_card)
-                    if safety_card == 'RW':
-                        if board[utils.team(player, teams)][0] == 'S ':
-                            board[utils.team(player, teams)][0] = 'R '
-                        if board[utils.team(player, teams)][1] == 'SL':
-                            board[utils.team(player, teams)][1] = 'EL'
-                    elif safety_card == 'DA':
-                        if board[utils.team(player, teams)][0] == 'A ':
-                            board[utils.team(player, teams)][0] = 'RP'
-                    elif safety_card == 'ET':
-                        if board[utils.team(player, teams)][0] == 'OG':
-                            board[utils.team(player, teams)][0] = 'G '
-                    elif safety_card == 'PP':
-                        if board[utils.team(player, teams)][0] == 'FT':
-                            board[utils.team(player, teams)][0] = 'ST'
-                    utils_auto.show_board(player, teams, game_count, play_count, hand_count, hand_scores, \
-                      game_scores, board, trip_length, extension, delayed_action, cf_count, draw_pile, discard_pile)
-                    if len(draw_pile) > 0:
-                        hands = cards.draw_card(player, hands, draw_pile)
-            else:
-                if hand_scores[utils.team(player, teams)] == trip_length and trip_length == 1000:
-                    trip_completed[utils.team(player, teams)] = True
-                    continue_turn = False
-                    utils_auto.show_board(player, teams, game_count, play_count, hand_count, hand_scores, \
-                      game_scores, board, trip_length, extension, delayed_action, cf_count, draw_pile, discard_pile)
-                    print(label + " " + str(utils.team(player, teams)+1) + ", you have completed 1000 miles!")
-                    print
-                    break
-                elif hand_scores[utils.team(player, teams)] == trip_length and trip_length == 700 and not extension:
-                    utils_auto.show_board(player, teams, game_count, play_count, hand_count, hand_scores, \
-                      game_scores, board, trip_length, extension, delayed_action, cf_count, draw_pile, discard_pile)
-                    utils.show_hand(player, hands)
-                    print(label + " " + str(utils.team(player, teams)+1) + ", you have completed 700 miles!")
-                    print
-                    # miles in hand (target 200 or more)
-                    miles = 0
-                    for card in hands[player]:
-                        miles += score.score_card(card)
-                    # hand scores within 200
-                    close_hand = False
-                    for i in range(len(teams)):
-                        if i == utils.team(player, teams):
-                            pass
-                        else:
-                            if hand_scores[i] >= 500:
-                                close_hand = True
-                    # game scores within 1000
-                    close_game = False
-                    for i in range(len(teams)):
-                        if i == utils.team(player, teams):
-                            pass
-                        else:
-                            if game_scores[i] >= 4000:
-                                close_game = True
-                    if (miles >= 200 and not close_hand) or close_game:
-                        trip_length = 1000
-                        extension = True
-                        utils_auto.show_board(player, teams, game_count, play_count, hand_count, hand_scores, \
-                          game_scores, board, trip_length, extension, delayed_action, cf_count, draw_pile, discard_pile)
-                        utils.show_hand(player, hands)
-                        print "The trip has been extended to 1000 miles."
-                        print
-                    else:
-                        trip_completed[utils.team(player, teams)] = True
-                        continue_turn = False
-                        break
-            if (cf or draw_again) and not trip_completed[utils.team(player, teams)]:
-                pass
-            elif not trip_completed[utils.team(player, teams)] and (len(draw_pile) > 0 or delayed_action):
-                if player == num_players - 1:
-                    player = 0
-                else:
-                    player += 1
-                print
+                joined = ", ".join(str(idx + 1) for idx in high_teams[:-1])
+                winner_cell = f"{label}s {joined} and {high_teams[-1] + 1}"
+            with open(csv_path, "a", newline="") as csvfile:
+                csv.writer(csvfile).writerow(["", winner_cell, str(game_count)])
 
-        #end of round
-        print
-        game_scores = score_auto.score_hand(player, teams, hand_scores, game_scores, board, trip_length, \
-          trip_completed, delayed_action, extension, cf_count, game_count, hand_count, play_count, num_players)
-        high_score = max(game_scores)
-        if pause_flag.upper() == "N":
-            if high_score >= 5000:
-                continue_hand = False
-                print
-        else:
-            if high_score < 5000:
-                raw_input("Press any key to continue. ")
-            else:
-                continue_hand = False
-                print
+        if verbose:
+            print(winner_msg)
+            print()
+            print("Game Over.")
+            print()
+        if pause and game_count < num_games:
+            input("Press Enter to continue. ")
 
-    #end of game
-    high_player = []
-    for i in range(len(teams)):
-        if game_scores[i] == high_score:
-            high_player.append(i)
-    csvfile =  open('mb_' + str(num_players) + 'p_results.csv', 'a')
-    filewriter = csv.writer(csvfile)
-    if len(high_player) == 1:
-        print("The winner is " + label + " " + str(high_player[0]+1) + " with " + str(max(game_scores)) + " miles!")
-        filewriter.writerow(["", label + " " + str(high_player[0]+1), str(game_count)])
-    elif len(high_player) == 2:
-        print('The winners are ' + label + 's'+ ' ' + str(high_players[0]+1) + ' and ' + str(high_players[1]+1) + ' with ' + str(max(game_scores)) + ' miles!')
-        filewriter.writerow(['', label + ' ' + str(high_players[0]+1) + ' and ' + str(high_players[1]+1), str(game_count)])
-    elif len(high_player) == 3:
-        print('The winners are ' + label + 's'+ ' ' + str(high_players[0]+1) + ', ' + str(high_players[1]+1) + ' and ' + str(high_players[2]+1) + ' with ' + str(max(game_scores)) + ' miles!')
-        filewriter.writerow(['', label + 's ' + str(high_players[0]+1) + ', ' + str(high_players[1]+1) + ' and ' + str(high_players[2]+1), str(game_count)])
-    csvfile.close()
-    print
-    print "Game Over."
-    print
-    if pause_flag.upper() == "Y" and game_count < num_games:
-        raw_input("Press any key to continue. ")
+    return win_counts
+
+
+def main():
+    utils.clear_screen()
+    print()
+    print("Welcome to Mille Bornes!")
+    print()
+    num_players, num_games, pause_flag, quiet = _parse_args(sys.argv)
+    win_counts = run_simulation(num_players, num_games, pause_flag=pause_flag, quiet=quiet, csv_export=True)
+    if quiet or num_games > 1:
+        label = "Team" if num_players in (4, 6) else "Player"
+        summary = ", ".join(f"{label} {k + 1}: {v}" for k, v in sorted(win_counts.items()))
+        print(f"Completed {num_games} games ({num_players} players). Wins: {summary}")
+
+
+if __name__ == "__main__":
+    main()
